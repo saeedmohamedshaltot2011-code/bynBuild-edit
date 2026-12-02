@@ -1,0 +1,56 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android platform
+        run: |
+          flutter create --platforms=android --org com.montage --project-name montage .
+          rm -rf test analysis_options.yaml
+      - name: Apply native code and Android settings
+        run: |
+          MA=$(find android/app/src/main -name 'MainActivity.kt' | head -1)
+          PKG=$(grep -m1 '^package ' "$MA")
+          { echo "$PKG"; tail -n +2 native/MainActivity.kt; } > "$MA"
+          sed -i 's/android:label="[^"]*"/android:label="مونتاج"/' android/app/src/main/AndroidManifest.xml
+          G=android/app/build.gradle.kts
+          if [ -f "$G" ]; then
+            cat >> "$G" <<'GRADLE'
+
+dependencies {
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
+    implementation("com.google.guava:guava:33.2.1-android")
+}
+GRADLE
+          else
+            G=android/app/build.gradle
+            cat >> "$G" <<'GRADLE'
+
+dependencies {
+    implementation 'androidx.media3:media3-transformer:1.4.1'
+    implementation 'androidx.media3:media3-effect:1.4.1'
+    implementation 'androidx.media3:media3-common:1.4.1'
+    implementation 'com.google.guava:guava:33.2.1-android'
+}
+GRADLE
+          fi
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: montage-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
